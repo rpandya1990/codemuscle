@@ -4,6 +4,7 @@ from typing import TYPE_CHECKING
 
 from sqlalchemy import (
     JSON,
+    Boolean,
     CheckConstraint,
     Column,
     Date,
@@ -15,6 +16,7 @@ from sqlalchemy import (
     String,
     Table,
     Text,
+    false,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -57,6 +59,9 @@ class Problem(TimestampMixin, Base):
     )
     notes: Mapped[str | None] = mapped_column(Text)
     solution: Mapped[str | None] = mapped_column(Text)
+    interview_focus: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default=false(), nullable=False
+    )
     priority: Mapped[int] = mapped_column(Integer, default=3, nullable=False)
     date_added: Mapped[date] = mapped_column(Date, default=date.today, nullable=False)
     current_mastery_state: Mapped[MasteryState] = mapped_column(

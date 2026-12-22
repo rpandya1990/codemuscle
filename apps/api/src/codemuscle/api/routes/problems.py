@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, Query
 from sqlalchemy.orm import Session
 
 from codemuscle.application.problems.schemas import (
+    BulkFocusRequest,
+    BulkFocusResponse,
     DuplicateCandidate,
     NamedReference,
     ProblemCreate,
@@ -43,6 +45,7 @@ def list_problems(
     mastery_state: MasteryState | None = None,
     platform: str | None = None,
     archived: bool = False,
+    interview_focus: bool | None = None,
     page: Annotated[int, Query(ge=1)] = 1,
     page_size: Annotated[int, Query(ge=1, le=5000)] = 25,
 ) -> ProblemListResponse:
@@ -53,6 +56,7 @@ def list_problems(
         mastery_state=mastery_state,
         platform=platform,
         archived=archived,
+        interview_focus=interview_focus,
         page=page,
         page_size=page_size,
     )
@@ -66,6 +70,14 @@ def create_problem(data: ProblemCreate, session: DatabaseSession) -> ProblemResp
 @router.get("/topics", response_model=list[NamedReference])
 def list_topics(session: DatabaseSession) -> list[NamedReference]:
     return ProblemService(session).list_topics()
+
+
+@router.post("/interview-focus/bulk", response_model=BulkFocusResponse)
+def bulk_focus(data: BulkFocusRequest, session: DatabaseSession) -> BulkFocusResponse:
+    ids = ProblemService(session).bulk_focus(data.problem_ids, data.interview_focus)
+    return BulkFocusResponse(
+        updated_count=len(ids), problem_ids=ids, interview_focus=data.interview_focus
+    )
 
 
 @router.get("/{problem_id}", response_model=ProblemResponse)

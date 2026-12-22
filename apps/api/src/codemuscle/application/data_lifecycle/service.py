@@ -227,7 +227,15 @@ class DataLifecycleService:
                 raise DataLifecycleError(f"Invalid rows for table {name}.")
             decoded = [
                 {
-                    column.name: self._decode(row.get(column.name), column.type)
+                    column.name: self._decode(
+                        row.get(
+                            column.name,
+                            False
+                            if name == "problems" and column.name == "interview_focus"
+                            else None,
+                        ),
+                        column.type,
+                    )
                     for column in table.columns
                 }
                 for row in rows
@@ -293,6 +301,7 @@ class DataLifecycleService:
                     "difficulty": problem.difficulty,
                     "notes": problem.notes,
                     "priority": problem.priority,
+                    "interview_focus": problem.interview_focus,
                     "mastery": problem.current_mastery_state,
                     "next_revision_date": problem.next_revision_date,
                     "topics": [topic.name for topic in problem.topics],
@@ -322,6 +331,7 @@ class DataLifecycleService:
                     "difficulty",
                     "notes",
                     "priority",
+                    "interview_focus",
                     "mastery",
                     "next_revision_date",
                     "topics",
@@ -337,6 +347,7 @@ class DataLifecycleService:
                         "difficulty": problem.difficulty.value,
                         "notes": problem.notes or "",
                         "priority": problem.priority,
+                        "interview_focus": problem.interview_focus,
                         "mastery": problem.current_mastery_state.value,
                         "next_revision_date": problem.next_revision_date or "",
                         "topics": ", ".join(topic.name for topic in problem.topics),
@@ -357,6 +368,7 @@ class DataLifecycleService:
                 "Difficulty",
                 "Notes",
                 "Priority",
+                "Interview focus",
                 "Mastery",
                 "Next revision",
                 "Topics",
@@ -381,6 +393,7 @@ class DataLifecycleService:
                     problem.difficulty.value,
                     problem.notes,
                     problem.priority,
+                    problem.interview_focus,
                     problem.current_mastery_state.value,
                     problem.next_revision_date,
                     ", ".join(topic.name for topic in problem.topics),

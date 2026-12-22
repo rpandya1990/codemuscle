@@ -16,6 +16,16 @@ vi.mock("../lib/problems", () => ({
   fetchProblems: vi
     .fn()
     .mockResolvedValue({ items: [], total: 0, page: 1, page_size: 25 }),
+  fetchAllProblems: (...args: unknown[]) => {
+    const [search, archived, difficulty, topic] = args;
+    return vi.mocked(fetchProblems)(
+      search as string,
+      archived as boolean,
+      difficulty as never,
+      topic as string | undefined,
+    );
+  },
+  bulkSetInterviewFocus: vi.fn(),
   createProblem: vi.fn(),
   clearScheduleOverride: vi.fn(),
   fetchTopics: vi.fn().mockResolvedValue([
@@ -79,6 +89,7 @@ describe("ProblemsPage", () => {
         difficulty: "UNKNOWN" as const,
         notes: null,
         solution: null,
+        interview_focus: false,
         priority: 3,
         total_attempts: 0,
         successful_revision_streak: 0,
@@ -141,6 +152,7 @@ describe("ProblemsPage", () => {
           difficulty: "EASY",
           notes: null,
           solution: "function twoSum() { return []; }",
+          interview_focus: false,
           priority: 3,
           total_attempts: 0,
           successful_revision_streak: 0,
@@ -181,6 +193,7 @@ describe("ProblemsPage", () => {
           difficulty: "UNKNOWN",
           notes: null,
           solution: null,
+          interview_focus: false,
           priority: 3,
           total_attempts: 0,
           successful_revision_streak: 0,
@@ -220,6 +233,7 @@ describe("ProblemsPage", () => {
           difficulty: "EASY",
           notes: null,
           solution: null,
+          interview_focus: false,
           priority: 3,
           total_attempts: 0,
           successful_revision_streak: 0,
@@ -280,6 +294,7 @@ describe("ProblemsPage", () => {
             difficulty: "MEDIUM",
             notes: null,
             solution: "const reverse = (value) => value;",
+            interview_focus: false,
             priority: 3,
             total_attempts: 0,
             successful_revision_streak: 0,

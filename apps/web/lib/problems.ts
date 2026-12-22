@@ -13,6 +13,7 @@ export interface Problem {
   difficulty: Difficulty;
   notes: string | null;
   solution: string | null;
+  interview_focus: boolean;
   priority: number;
   total_attempts: number;
   successful_revision_streak: number;
@@ -45,11 +46,16 @@ export async function fetchProblems(
   archived: boolean,
   difficulty?: Difficulty,
   topicId?: string,
+  interviewFocus?: boolean,
+  page = 1,
 ): Promise<ProblemList> {
   const parameters = new URLSearchParams({
     archived: String(archived),
     page_size: "5000",
   });
+  parameters.set("page", String(page));
+  if (interviewFocus !== undefined)
+    parameters.set("interview_focus", String(interviewFocus));
   if (search) parameters.set("search", search);
   if (difficulty) parameters.set("difficulty", difficulty);
   if (topicId) parameters.set("topic_id", topicId);
@@ -67,6 +73,8 @@ export async function fetchTopics(): Promise<NamedReference[]> {
 export async function updateProblem(
   problemId: string,
   input: {
+    interview_focus?: boolean;
+    priority?: number;
     title?: string;
     url?: string | null;
     difficulty?: Difficulty;
@@ -150,4 +158,55 @@ export async function clearScheduleOverride(
   if (!response.ok)
     throw new Error("Could not clear the revision-date override.");
   return response.json() as Promise<Problem>;
+}
+
+export async function fetchAllProblems(
+  search: string,
+  archived: boolean,
+  difficulty?: Difficulty,
+  topicId?: string,
+  interviewFocus?: boolean,
+): Promise<ProblemList> {
+  let page = 1;
+  let total: number | undefined;
+  const items = new Map<string, Problem>();
+  while (true) {
+    const result = await fetchProblems(
+      search,
+      archived,
+      difficulty,
+      topicId,
+      interviewFocus,
+      page,
+    );
+    if (total !== undefined && total !== result.total)
+      throw new Error("Library changed during loading. Please retry.");
+    total = result.total;
+    const before = items.size;
+    result.items.forEach((problem) => items.set(problem.id, problem));
+    if (items.size === total)
+      return { ...result, items: [...items.values()], page: 1 };
+    if (
+      items.size > total ||
+      items.size === before ||
+      result.items.length < result.page_size
+    )
+      throw new Error("Library load incomplete. Please retry.");
+    page += 1;
+  }
+}
+
+export async function bulkSetInterviewFocus(
+  problemIds: string[],
+  interviewFocus: boolean,
+): Promise<void> {
+  const response = await fetch(`${API_URL}/problems/interview-focus/bulk`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      problem_ids: problemIds,
+      interview_focus: interviewFocus,
+    }),
+  });
+  if (!response.ok) throw new Error("Could not update Interview focus.");
 }

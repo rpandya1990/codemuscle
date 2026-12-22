@@ -48,11 +48,30 @@ def service(session: Session, workspace: Path) -> DataLifecycleService:
 def test_exports_create_private_artifacts(
     session: Session, workspace: Path, format_name: str, suffix: str
 ) -> None:
-    ProblemService(session).create(ProblemCreate(title="Two Sum", topics=["Arrays"]))
+    ProblemService(session).create(
+        ProblemCreate(title="Two Sum", topics=["Arrays"], interview_focus=True)
+    )
     result = service(session, workspace).export(ExportRequest(format=format_name))
     assert result.problem_count == 1
     assert result.filename.endswith(suffix)
     assert (workspace / "exports" / result.filename).is_file()
+    target = workspace / "exports" / result.filename
+    if format_name == "JSON":
+        import json
+
+        assert json.loads(target.read_text())["problems"][0]["interview_focus"] is True
+    elif format_name == "CSV":
+        import csv
+
+        with target.open() as handle:
+            assert next(csv.DictReader(handle))["interview_focus"] == "True"
+    else:
+        from openpyxl import load_workbook
+
+        workbook = load_workbook(target)
+        rows = list(workbook["Problems"].values)
+        assert rows[1][rows[0].index("Interview focus")] is True
+        workbook.close()
 
 
 def test_backup_restore_replaces_database_transactionally(
@@ -98,3 +117,20 @@ def test_delete_clears_selected_data_and_preserves_backups(
     assert list((workspace / "imports").iterdir()) == []
     assert (workspace / "backups" / backup.filename).is_file()
     assert result.backups_preserved is True
+
+
+def test_focus_snapshot_legacy_default_and_round_trip(session: Session, workspace: Path) -> None:
+    problems = ProblemService(session)
+    created = problems.create(ProblemCreate(title="Focus backup", interview_focus=True))
+    lifecycle = service(session, workspace)
+    snapshot = lifecycle._snapshot()
+    lifecycle._restore_snapshot(snapshot)
+    session.commit()
+    session.expire_all()
+    assert problems.get(created.id).interview_focus is True
+    for row in snapshot["problems"]:
+        row.pop("interview_focus")
+    lifecycle._restore_snapshot(snapshot)
+    session.commit()
+    session.expire_all()
+    assert problems.get(created.id).interview_focus is False

@@ -53,6 +53,7 @@ class ProblemService:
             notes=data.notes,
             solution=data.solution,
             priority=data.priority,
+            interview_focus=data.interview_focus,
             estimated_duration_minutes=data.estimated_duration_minutes,
             import_job_id=import_job_id,
             legacy_import_metadata=legacy_import_metadata,
@@ -83,6 +84,18 @@ class ProblemService:
             problem.topics = self._resolve_names(Topic, data.topics)
         self.session.commit()
         return self.get(problem_id)
+
+    def bulk_focus(self, problem_ids: list[uuid.UUID], value: bool) -> list[uuid.UUID]:
+        ids = list(dict.fromkeys(problem_ids))
+        problems = list(self.session.scalars(select(Problem).where(Problem.id.in_(ids))))
+        found = {problem.id for problem in problems}
+        for problem_id in ids:
+            if problem_id not in found:
+                raise ProblemNotFoundError(problem_id)
+        for problem in problems:
+            problem.interview_focus = value
+        self.session.commit()
+        return ids
 
     def archive(self, problem_id: uuid.UUID) -> ProblemResponse:
         problem = self._get_model(problem_id)
@@ -121,10 +134,13 @@ class ProblemService:
         mastery_state: MasteryState | None = None,
         platform: str | None = None,
         archived: bool = False,
+        interview_focus: bool | None = None,
         page: int = 1,
         page_size: int = 25,
     ) -> ProblemListResponse:
         query: Select[tuple[Problem]] = select(Problem)
+        if interview_focus is not None:
+            query = query.where(Problem.interview_focus == interview_focus)
         if search:
             term = f"%{normalize_name(search)}%"
             query = query.where(

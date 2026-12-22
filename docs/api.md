@@ -190,3 +190,15 @@ docker compose up -d --build api
 Practice trends accept `interval=day|week|month|year` and `count=1` through `1000`, or `count=0` for all recorded history. Defaults are eight weeks. Each point has `period_start`, `attempts`, `independent_successes`, and `failures`. Empty periods and the current partial period are included; weeks start on Monday and month/year boundaries follow the calendar. Future dates are excluded. The legacy `weeks` parameter and `week_start` response field remain compatible with weekly clients.
 
 `GET /statistics/topics/total` returns `AreaStatistics` for all active problems, including untagged problems. Each problem and attempt is counted once even if it belongs to multiple topics. `independent_successes / total_attempts` gives the overall independent success rate (zero with no attempts); it is not an average of topic percentages. The table displays problem health instead: `health_rate = independently_solved_problems / total_problems` (zero for an empty set). A problem counts once if it has ever been solved independently, even with repeated successes or later failures. Unattempted active problems count in the denominator. Each topic and the overall row show the percentage and problem counts.
+
+### Interview focus curation
+
+Problem create/update/response accepts `interview_focus` (boolean, default false
+on creation; omission on PATCH preserves membership). Priority remains 1–5.
+`GET /problems?interview_focus=true` combines membership with existing filters
+and returns the matching total. False selects problems outside focus; omission
+is unrestricted.
+`POST /problems/interview-focus/bulk` accepts `problem_ids` (1–25 UUIDs) and
+`interview_focus`. All IDs must exist; otherwise 404 changes nothing. Duplicate
+IDs are deduplicated. The 200 response includes `updated_count`, `problem_ids`,
+and `interview_focus`; the count includes already-matching problems.
