@@ -23,6 +23,7 @@ class ProblemCreate(BaseModel):
     difficulty: Difficulty = Difficulty.UNKNOWN
     notes: str | None = None
     solution: str | None = None
+    interview_focus: bool = False
     priority: int = Field(default=3, ge=1, le=5)
     estimated_duration_minutes: int | None = Field(default=None, gt=0, le=1440)
     topics: list[str] = Field(default_factory=list, max_length=30)
@@ -38,6 +39,7 @@ class ProblemUpdate(BaseModel):
     difficulty: Difficulty | None = None
     notes: str | None = None
     solution: str | None = None
+    interview_focus: bool = False
     priority: int | None = Field(default=None, ge=1, le=5)
     estimated_duration_minutes: int | None = Field(default=None, gt=0, le=1440)
     topics: list[str] | None = Field(default=None, max_length=30)
@@ -54,6 +56,7 @@ class ProblemResponse(BaseModel):
     difficulty: Difficulty
     notes: str | None
     solution: str | None
+    interview_focus: bool
     priority: int
     total_attempts: int
     successful_revision_streak: int
@@ -81,3 +84,14 @@ class DuplicateCandidate(BaseModel):
     problem: ProblemResponse
     confidence: float
     reason: str
+
+
+class BulkFocusRequest(BaseModel):
+    problem_ids: list[uuid.UUID] = Field(min_length=1, max_length=25)
+    interview_focus: bool
+
+
+class BulkFocusResponse(BaseModel):
+    updated_count: int
+    problem_ids: list[uuid.UUID]
+    interview_focus: bool

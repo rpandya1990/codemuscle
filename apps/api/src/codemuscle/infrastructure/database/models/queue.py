@@ -2,7 +2,17 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, DateTime, Float, ForeignKey, Index, Integer, String, func
+from sqlalchemy import (
+    JSON,
+    CheckConstraint,
+    DateTime,
+    Float,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from codemuscle.infrastructure.database.base import Base
@@ -13,6 +23,18 @@ if TYPE_CHECKING:
 
 class QueueSession(Base):
     __tablename__ = "queue_sessions"
+    __table_args__ = (
+        CheckConstraint("source IN ('ENTIRE_LIBRARY', 'INTERVIEW_FOCUS')", name="queue_source"),
+        CheckConstraint(
+            "generation_empty_reason IN ('EMPTY_FOCUS', 'NO_DUE_FOCUS', "
+            "'FILTERED_OUT', 'INSUFFICIENT_TIME')",
+            name="queue_empty_reason",
+        ),
+    )
+    source: Mapped[str] = mapped_column(
+        String(30), default="ENTIRE_LIBRARY", server_default="ENTIRE_LIBRARY", nullable=False
+    )
+    generation_empty_reason: Mapped[str | None] = mapped_column(String(30))
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     available_minutes: Mapped[int] = mapped_column(Integer, nullable=False)

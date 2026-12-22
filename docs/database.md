@@ -181,3 +181,17 @@ the removed/restored import workflow; do not collapse them. Back up user data be
 migrations. See [ADR 0002](adr/0002-database-design.md).
 
 Migration `20260912_0014` merges former pattern labels and associations into topics by normalized name, then drops the old tables. Downgrading recreates empty legacy tables; merged topics remain.
+
+### Interview focus
+
+Migration `20261221_0015` adds nonnullable `problems.interview_focus`, with
+application and database default false. Existing rows remain outside focus.
+Membership is independent of priority, attempts, schedules, and archival state.
+Backup snapshots preserve membership; legacy snapshots without the column
+restore it as false. JSON, CSV, and XLSX problem exports include membership.
+
+Migration `20261221_0016` adds queue source (`ENTIRE_LIBRARY` by default) and
+nullable `generation_empty_reason` with database check constraints. Existing
+sessions and older backups default to Entire library and no empty reason.
+Current snapshots preserve source and generation explanation. Downgrade removes
+these two fields without deleting sessions or their items.

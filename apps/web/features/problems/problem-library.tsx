@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useCallback, useEffect, useState } from "react";
+import { FormEvent, useCallback, useEffect, useRef, useState } from "react";
 
 import {
   Attempt,
@@ -13,7 +13,8 @@ import {
   createProblem,
   clearScheduleOverride,
   Difficulty,
-  fetchProblems,
+  fetchAllProblems,
+  bulkSetInterviewFocus,
   fetchTopics,
   findDuplicates,
   Problem,
@@ -26,6 +27,7 @@ import {
 const PROBLEMS_PER_PAGE = 25;
 
 export function ProblemLibrary() {
+  const loadVersion = useRef(0);
   const [problems, setProblems] = useState<Problem[]>([]);
   const [search, setSearch] = useState("");
   const [showArchived, setShowArchived] = useState(false);
@@ -39,6 +41,9 @@ export function ProblemLibrary() {
   const [editing, setEditing] = useState<Problem | null>(null);
   const [attemptProblem, setAttemptProblem] = useState<Problem | null>(null);
   const [attempts, setAttempts] = useState<Attempt[]>([]);
+  const [focusOnly, setFocusOnly] = useState(false);
+  const [selected, setSelected] = useState<string[]>([]);
+  const [loadFailed, setLoadFailed] = useState(false);
   const [page, setPage] = useState(1);
   const totalPages = Math.max(
     1,
@@ -50,14 +55,18 @@ export function ProblemLibrary() {
   );
 
   const load = useCallback(async () => {
+    const version = ++loadVersion.current;
     setLoading(true);
     try {
-      const result = await fetchProblems(
+      const result = await fetchAllProblems(
         search,
         showArchived,
         difficulty || undefined,
         topicId || undefined,
+        focusOnly || undefined,
       );
+      if (version !== loadVersion.current) return false;
+      setLoadFailed(false);
       setProblems(result.items);
       setPage((current) =>
         Math.min(
@@ -66,14 +75,18 @@ export function ProblemLibrary() {
         ),
       );
       setError(null);
+      return true;
     } catch (reason) {
+      if (version !== loadVersion.current) return false;
       setError(
         reason instanceof Error ? reason.message : "Could not load problems.",
       );
+      setLoadFailed(true);
+      return false;
     } finally {
-      setLoading(false);
+      if (version === loadVersion.current) setLoading(false);
     }
-  }, [difficulty, search, showArchived, topicId]);
+  }, [difficulty, search, showArchived, topicId, focusOnly]);
 
   useEffect(() => {
     void fetchTopics()
@@ -86,9 +99,33 @@ export function ProblemLibrary() {
   }, []);
 
   useEffect(() => {
+    ++loadVersion.current;
+    setLoading(true);
     const timeout = window.setTimeout(() => void load(), 200);
     return () => window.clearTimeout(timeout);
   }, [load]);
+
+  useEffect(() => {
+    setSelected([]);
+  }, [page, difficulty, search, showArchived, topicId, focusOnly]);
+
+  async function changeFocus(ids: string[], value: boolean) {
+    setSubmitting(true);
+    try {
+      await bulkSetInterviewFocus(ids, value);
+      setSelected([]);
+      if (!(await load()))
+        setError(
+          "Saved, but the library could not refresh. Please retry loading.",
+        );
+    } catch (reason) {
+      setError(
+        reason instanceof Error ? reason.message : "Could not save focus.",
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function addProblem(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,7 +148,10 @@ export function ProblemLibrary() {
       });
       formElement.reset();
       setDuplicateWarning(null);
-      await load();
+      if (!(await load()))
+        setError(
+          "Saved, but the library could not refresh. Please retry loading.",
+        );
     } catch (reason) {
       setError(
         reason instanceof Error ? reason.message : "Could not add the problem.",
@@ -132,15 +172,21 @@ export function ProblemLibrary() {
   }
 
   async function toggleArchive(problem: Problem) {
+    setSubmitting(true);
     try {
       await setProblemArchived(problem.id, problem.archived_at === null);
-      await load();
+      if (!(await load()))
+        setError(
+          "Saved, but the library could not refresh. Please retry loading.",
+        );
     } catch (reason) {
       setError(
         reason instanceof Error
           ? reason.message
           : "Could not update the problem.",
       );
+    } finally {
+      setSubmitting(false);
     }
   }
 
@@ -151,6 +197,8 @@ export function ProblemLibrary() {
     setSubmitting(true);
     try {
       await updateProblem(editing.id, {
+        interview_focus: form.get("interview_focus") === "on",
+        priority: Number(form.get("priority")),
         title: String(form.get("title") ?? "").trim(),
         url: String(form.get("url") ?? "").trim() || null,
         difficulty: String(form.get("difficulty")) as Difficulty,
@@ -166,7 +214,10 @@ export function ProblemLibrary() {
         await setScheduleOverride(editing.id, revisionDate);
       }
       setEditing(null);
-      await load();
+      if (!(await load()))
+        setError(
+          "Saved, but the library could not refresh. Please retry loading.",
+        );
       void fetchTopics()
         .then(setTopics)
         .catch(() =>
@@ -187,7 +238,10 @@ export function ProblemLibrary() {
     try {
       await clearScheduleOverride(problem.id);
       setEditing(null);
-      await load();
+      if (!(await load()))
+        setError(
+          "Saved, but the library could not refresh. Please retry loading.",
+        );
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -228,7 +282,10 @@ export function ProblemLibrary() {
         notes: String(form.get("notes") ?? "").trim() || null,
       });
       setAttemptProblem(null);
-      await load();
+      if (!(await load()))
+        setError(
+          "Saved, but the library could not refresh. Please retry loading.",
+        );
     } catch (reason) {
       setError(
         reason instanceof Error
@@ -243,7 +300,10 @@ export function ProblemLibrary() {
   return (
     <div className="grid items-start gap-8 lg:grid-cols-[minmax(0,1fr)_23rem]">
       <section>
-        <div className="surface-card mb-6 flex flex-wrap items-center gap-3 p-3">
+        <fieldset
+          disabled={submitting}
+          className="surface-card mb-6 flex flex-wrap items-center gap-3 p-3"
+        >
           <input
             type="search"
             aria-label="Search problems"
@@ -298,8 +358,61 @@ export function ProblemLibrary() {
             />
             Archived
           </label>
-        </div>
+        </fieldset>
 
+        <label className="field-label">
+          <input
+            type="checkbox"
+            disabled={submitting}
+            checked={focusOnly}
+            onChange={(event) => {
+              setFocusOnly(event.target.checked);
+              setPage(1);
+            }}
+          />{" "}
+          Interview focus only
+        </label>
+        {!loading && !loadFailed && <p>{problems.length} matching problems</p>}
+        {loadFailed && (
+          <button className="btn-secondary" onClick={() => void load()}>
+            Retry loading library
+          </button>
+        )}
+        {!loading && !loadFailed && problems.length > 0 && (
+          <div className="flex flex-wrap items-center gap-3 my-4">
+            <label>
+              <input
+                type="checkbox"
+                disabled={submitting}
+                checked={
+                  visibleProblems.length > 0 &&
+                  visibleProblems.every((p) => selected.includes(p.id))
+                }
+                onChange={(event) =>
+                  setSelected(
+                    event.target.checked
+                      ? visibleProblems.map((p) => p.id)
+                      : [],
+                  )
+                }
+              />{" "}
+              Select all on this page
+            </label>
+            <span>{selected.length} selected</span>
+            <button
+              disabled={submitting || !selected.length}
+              onClick={() => void changeFocus(selected, true)}
+            >
+              Add to focus
+            </button>
+            <button
+              disabled={submitting || !selected.length}
+              onClick={() => void changeFocus(selected, false)}
+            >
+              Remove from focus
+            </button>
+          </div>
+        )}
         {error && (
           <p
             role="alert"
@@ -308,7 +421,11 @@ export function ProblemLibrary() {
             {error}
           </p>
         )}
-        {loading ? (
+        {loadFailed ? (
+          <p className="text-slate-500">
+            Library could not be loaded. Please retry.
+          </p>
+        ) : loading ? (
           <p className="text-slate-500">Loading problems…</p>
         ) : problems.length === 0 ? (
           <div className="surface-card border-dashed p-12 text-center">
@@ -327,7 +444,9 @@ export function ProblemLibrary() {
               page={page}
               totalPages={totalPages}
               totalProblems={problems.length}
-              onPageChange={setPage}
+              onPageChange={(next) => {
+                if (!submitting) setPage(next);
+              }}
             />
             <ul className="space-y-3">
               {visibleProblems.map((problem) => (
@@ -335,6 +454,33 @@ export function ProblemLibrary() {
                   key={problem.id}
                   className="surface-card p-5 transition hover:-translate-y-0.5 hover:border-emerald-200 hover:shadow-[0_14px_32px_rgba(15,23,42,0.07)]"
                 >
+                  <label>
+                    <input
+                      type="checkbox"
+                      disabled={submitting}
+                      aria-label={`Select ${problem.title}`}
+                      checked={selected.includes(problem.id)}
+                      onChange={(event) =>
+                        setSelected((current) =>
+                          event.target.checked
+                            ? [...current, problem.id]
+                            : current.filter((id) => id !== problem.id),
+                        )
+                      }
+                    />{" "}
+                    Select
+                  </label>
+                  <button
+                    disabled={submitting}
+                    aria-pressed={Boolean(problem.interview_focus)}
+                    onClick={() =>
+                      void changeFocus([problem.id], !problem.interview_focus)
+                    }
+                  >
+                    {problem.interview_focus
+                      ? "Remove from Interview focus"
+                      : "Add to Interview focus"}
+                  </button>
                   <div className="flex items-start justify-between gap-4">
                     <div>
                       <h2 className="text-lg font-semibold tracking-tight text-slate-900">
@@ -378,6 +524,7 @@ export function ProblemLibrary() {
                       <button
                         type="button"
                         className="btn-secondary"
+                        disabled={submitting}
                         onClick={() => void openAttempts(problem)}
                       >
                         Record attempt
@@ -385,6 +532,7 @@ export function ProblemLibrary() {
                       <button
                         type="button"
                         className="btn-quiet"
+                        disabled={submitting}
                         onClick={() => setEditing(problem)}
                       >
                         Edit
@@ -392,6 +540,7 @@ export function ProblemLibrary() {
                       <button
                         type="button"
                         className="btn-quiet"
+                        disabled={submitting}
                         onClick={() => void toggleArchive(problem)}
                       >
                         {problem.archived_at ? "Restore" : "Archive"}
@@ -416,7 +565,9 @@ export function ProblemLibrary() {
               page={page}
               totalPages={totalPages}
               totalProblems={problems.length}
-              onPageChange={setPage}
+              onPageChange={(next) => {
+                if (!submitting) setPage(next);
+              }}
             />
           </div>
         )}
@@ -573,6 +724,28 @@ export function ProblemLibrary() {
                   defaultValue={editing.url ?? ""}
                   className="field-control"
                 />
+              </label>
+              <label className="field-label">
+                <input
+                  name="interview_focus"
+                  type="checkbox"
+                  defaultChecked={editing.interview_focus}
+                />{" "}
+                Interview focus
+              </label>
+              <label className="field-label">
+                Priority (5 highest)
+                <select
+                  name="priority"
+                  defaultValue={editing.priority}
+                  className="field-control"
+                >
+                  {[1, 2, 3, 4, 5].map((value) => (
+                    <option key={value} value={value}>
+                      {value}
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="field-label">
                 Difficulty

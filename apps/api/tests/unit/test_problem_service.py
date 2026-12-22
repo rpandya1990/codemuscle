@@ -99,3 +99,33 @@ def test_duplicate_detection_returns_strongest_reason(session: Session) -> None:
 def test_missing_problem_raises_domain_error(session: Session) -> None:
     with pytest.raises(ProblemNotFoundError):
         ProblemService(session).get(uuid.uuid4())
+
+
+def test_focus_membership_and_atomic_bulk(session: Session) -> None:
+    service = ProblemService(session)
+    first = service.create(ProblemCreate(title="First"))
+    second = service.create(ProblemCreate(title="Second"))
+    assert first.interview_focus is False
+    service.bulk_focus([first.id, second.id], True)
+    assert service.list(interview_focus=True).total == 2
+    with pytest.raises(ProblemNotFoundError):
+        service.bulk_focus([first.id, uuid.uuid4()], False)
+    assert service.get(first.id).interview_focus is True
+    service.update(first.id, ProblemUpdate(priority=5, interview_focus=False))
+    assert service.list(interview_focus=False).total == 1
+    assert service.get(first.id).priority == 5
+
+
+def test_focus_patch_omission_and_null_validation(session: Session) -> None:
+    from pydantic import ValidationError
+
+    service = ProblemService(session)
+    problem = service.create(ProblemCreate(title="Persist", interview_focus=True))
+    updated = service.update(problem.id, ProblemUpdate(title="Renamed"))
+    assert updated.interview_focus is True
+    assert updated.next_revision_date == problem.next_revision_date
+    assert updated.total_attempts == problem.total_attempts
+    with pytest.raises(ValidationError):
+        ProblemUpdate.model_validate({"interview_focus": None})
+    assert service.bulk_focus([problem.id, problem.id], True) == [problem.id]
+    assert service.list(search="renamed", interview_focus=True).total == 1

@@ -1,21 +1,30 @@
 import uuid
 from datetime import date, timedelta
+from typing import cast
 
 from sqlalchemy import Select, select
 from sqlalchemy.orm import Session, selectinload
 
 from codemuscle.application.problems.schemas import ProblemResponse
+from codemuscle.application.queues.eligibility import focus_ineligibility
 from codemuscle.application.queues.policy import score_problem, select_candidates
 from codemuscle.application.queues.schemas import (
+    EmptyReason,
     QueueAddItemRequest,
     QueueGenerationRequest,
     QueueItemResponse,
     QueueItemUpdateRequest,
     QueueResponse,
+    QueueSource,
 )
 from codemuscle.domain.enums import Difficulty
-from codemuscle.domain.exceptions import ProblemNotFoundError, QueueNotFoundError
-from codemuscle.infrastructure.database.models import Problem, QueueItem, QueueSession, Topic
+from codemuscle.domain.exceptions import (
+    FocusProblemIneligibleError,
+    NoEligibleReplacementError,
+    ProblemNotFoundError,
+    QueueNotFoundError,
+)
+from codemuscle.infrastructure.database.models import Problem, QueueItem, QueueSession
 
 
 class QueueService:
@@ -23,17 +32,45 @@ class QueueService:
         self.session = session
 
     def generate(self, request: QueueGenerationRequest) -> QueueResponse:
+        today = date.today()
         query = self._problem_query().where(Problem.archived_at.is_(None))
-        if request.topic_focus_ids:
-            query = query.where(Problem.topics.any(Topic.id.in_(request.topic_focus_ids)))
-        if request.difficulty_focus:
-            query = query.where(Problem.difficulty.in_(request.difficulty_focus))
-        problems = list(self.session.scalars(query).unique())
-        candidates = [score_problem(problem, date.today()) for problem in problems]
+        if request.source == "INTERVIEW_FOCUS":
+            query = query.where(Problem.interview_focus.is_(True))
+        active = list(self.session.scalars(query).unique())
+        topics = [str(topic) for topic in request.topic_focus_ids]
+        difficulties = [difficulty.value for difficulty in request.difficulty_focus]
+        due = [
+            p for p in active if p.next_revision_date is not None and p.next_revision_date <= today
+        ]
+        if request.source == "INTERVIEW_FOCUS":
+            problems = [
+                p for p in active if focus_ineligibility(p, today, topics, difficulties) is None
+            ]
+        else:
+            problems = [
+                p
+                for p in active
+                if (not topics or any(str(t.id) in topics for t in p.topics))
+                and (not difficulties or p.difficulty.value in difficulties)
+            ]
+        candidates = [score_problem(problem, today) for problem in problems]
         selected = select_candidates(
             candidates, request.available_minutes, request.requested_problem_count
         )
+        empty_reason: EmptyReason | None = None
+        if request.source == "INTERVIEW_FOCUS" and not selected:
+            empty_reason = (
+                "EMPTY_FOCUS"
+                if not active
+                else "NO_DUE_FOCUS"
+                if not due
+                else "FILTERED_OUT"
+                if not problems
+                else "INSUFFICIENT_TIME"
+            )
         queue = QueueSession(
+            source=request.source,
+            generation_empty_reason=empty_reason,
             available_minutes=request.available_minutes,
             topic_focus_ids=[str(topic_id) for topic_id in request.topic_focus_ids],
             difficulty_focus=[difficulty.value for difficulty in request.difficulty_focus],
@@ -58,6 +95,8 @@ class QueueService:
         active_items = [item for item in queue.items if item.status != "REMOVED"]
         return QueueResponse(
             id=queue.id,
+            source=cast(QueueSource, queue.source),
+            generation_empty_reason=cast(EmptyReason | None, queue.generation_empty_reason),
             available_minutes=queue.available_minutes,
             topic_focus_ids=queue.topic_focus_ids,
             difficulty_focus=[Difficulty(value) for value in queue.difficulty_focus],
@@ -90,6 +129,7 @@ class QueueService:
         return self.get(queue.id)
 
     def add_item(self, queue_id: uuid.UUID, request: QueueAddItemRequest) -> QueueResponse:
+        today = date.today()
         queue = self._get(queue_id)
         problem = self.session.get(Problem, request.problem_id)
         if problem is None:
@@ -103,7 +143,14 @@ class QueueService:
             None,
         )
         if existing is None:
-            candidate = score_problem(problem, date.today())
+            if queue.source == "INTERVIEW_FOCUS":
+                reason = focus_ineligibility(
+                    problem, today, queue.topic_focus_ids, queue.difficulty_focus
+                )
+                if reason:
+                    raise FocusProblemIneligibleError(reason)
+            queue.generation_empty_reason = None
+            candidate = score_problem(problem, today)
             queue.items.append(
                 QueueItem(
                     problem_id=problem.id,
@@ -118,17 +165,34 @@ class QueueService:
 
     def replace_item(self, queue_id: uuid.UUID, item_id: uuid.UUID) -> QueueResponse:
         queue, item = self._get_item(queue_id, item_id)
+        today = date.today()
         excluded = {queue_item.problem_id for queue_item in queue.items}
         query = self._problem_query().where(
             Problem.archived_at.is_(None), Problem.id.not_in(excluded)
         )
         if queue.difficulty_focus:
             query = query.where(Problem.difficulty.in_(queue.difficulty_focus))
-        problems = self.session.scalars(query).unique()
+        problems = list(self.session.scalars(query).unique())
+        if queue.source == "INTERVIEW_FOCUS":
+            problems = [
+                p
+                for p in problems
+                if focus_ineligibility(p, today, queue.topic_focus_ids, queue.difficulty_focus)
+                is None
+            ]
         candidates = sorted(
-            (score_problem(problem, date.today()) for problem in problems),
+            (score_problem(problem, today) for problem in problems),
             key=lambda candidate: (-candidate.score, candidate.problem.title),
         )
+        if queue.source == "INTERVIEW_FOCUS":
+            remaining = queue.available_minutes - sum(
+                i.estimated_duration_minutes
+                for i in queue.items
+                if i.id != item.id and i.status not in {"REMOVED", "POSTPONED"}
+            )
+            candidates = [candidate for candidate in candidates if candidate.duration <= remaining]
+            if not candidates:
+                raise NoEligibleReplacementError("No eligible replacement fits this focus session.")
         if candidates:
             replacement = candidates[0]
             item.problem_id = replacement.problem.id
