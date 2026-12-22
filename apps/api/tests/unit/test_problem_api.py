@@ -153,3 +153,45 @@ def test_focus_http_contract_and_progress_preservation() -> None:
     finally:
         app.dependency_overrides.clear()
         engine.dispose()
+
+
+def test_focus_queue_http_contract() -> None:
+    engine = create_engine(
+        "sqlite+pysqlite:///:memory:",
+        connect_args={"check_same_thread": False},
+        poolclass=StaticPool,
+    )
+    Base.metadata.create_all(engine)
+
+    def override_session() -> Iterator[Session]:
+        with Session(engine) as session:
+            yield session
+
+    app.dependency_overrides[get_session] = override_session
+    try:
+        client = TestClient(app)
+        assert (
+            client.post(
+                "/api/v1/queues", json={"available_minutes": 60, "source": "INVALID"}
+            ).status_code
+            == 422
+        )
+        legacy = client.post("/api/v1/queues", json={"available_minutes": 60})
+        assert legacy.status_code == 201
+        assert legacy.json()["source"] == "ENTIRE_LIBRARY"
+        focus = client.post(
+            "/api/v1/queues", json={"available_minutes": 60, "source": "INTERVIEW_FOCUS"}
+        )
+        assert focus.status_code == 201
+        queue_id = focus.json()["id"]
+        assert (
+            client.get(f"/api/v1/queues/{queue_id}").json()["generation_empty_reason"]
+            == "EMPTY_FOCUS"
+        )
+        problem = client.post("/api/v1/problems", json={"title": "Not eligible"}).json()
+        failed = client.post(f"/api/v1/queues/{queue_id}/items", json={"problem_id": problem["id"]})
+        assert failed.status_code == 409
+        assert failed.json()["error"]["code"] == "FOCUS_PROBLEM_INELIGIBLE"
+        assert client.get(f"/api/v1/queues/{queue_id}").json()["items"] == []
+    finally:
+        app.dependency_overrides.clear()

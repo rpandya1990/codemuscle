@@ -67,6 +67,7 @@ describe("QueuePage", () => {
     );
     await waitFor(() =>
       expect(generateQueue).toHaveBeenCalledWith({
+        source: "ENTIRE_LIBRARY",
         available_minutes: 60,
         topic_focus_ids: [],
         difficulty_focus: ["EASY", "HARD"],

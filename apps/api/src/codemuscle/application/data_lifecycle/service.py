@@ -232,6 +232,8 @@ class DataLifecycleService:
                             column.name,
                             False
                             if name == "problems" and column.name == "interview_focus"
+                            else "ENTIRE_LIBRARY"
+                            if name == "queue_sessions" and column.name == "source"
                             else None,
                         ),
                         column.type,

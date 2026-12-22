@@ -56,3 +56,13 @@ class BackupNotFoundError(DomainError):
 
     def __init__(self, backup_id: uuid.UUID) -> None:
         super().__init__("The requested backup does not exist.", {"backup_id": str(backup_id)})
+
+
+class FocusProblemIneligibleError(DomainError):
+    code = "FOCUS_PROBLEM_INELIGIBLE"
+    status_code = 409
+
+
+class NoEligibleReplacementError(DomainError):
+    code = "NO_ELIGIBLE_REPLACEMENT"
+    status_code = 409

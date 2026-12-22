@@ -202,3 +202,19 @@ is unrestricted.
 `interview_focus`. All IDs must exist; otherwise 404 changes nothing. Duplicate
 IDs are deduplicated. The 200 response includes `updated_count`, `problem_ids`,
 and `interview_focus`; the count includes already-matching problems.
+
+### Due Interview focus sessions
+
+Queue generation accepts `source: ENTIRE_LIBRARY | INTERVIEW_FOCUS`, defaulting
+`ENTIRE_LIBRARY`. Responses persist `source` and nullable
+`generation_empty_reason`. Focus sessions consider only active shortlisted
+problems with a nonnull revision date today or earlier, intersected with session
+topic/difficulty filters. Short sessions never use outside filler.
+Empty reasons, in precedence order: `EMPTY_FOCUS`, `NO_DUE_FOCUS`,
+`FILTERED_OUT`, `INSUFFICIENT_TIME`. Valid empty sessions return 201.
+Manual focus additions enforce the same eligibility and return 409
+`FOCUS_PROBLEM_INELIGIBLE` with an explanation. Existing-item additions are
+idempotent. A successful new addition clears the stored generation reason.
+Focus replacements must satisfy eligibility and remaining session capacity;
+409 `NO_ELIGIBLE_REPLACEMENT` leaves the original item unchanged. Existing
+queue items remain after changes to focus membership or revision dates.

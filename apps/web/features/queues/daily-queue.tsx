@@ -15,6 +15,7 @@ import {
   DailyQueue as Queue,
   generateQueue,
   QueueItem,
+  QueueSource,
   removeQueueItem,
   replaceQueueItem,
   updateQueueItem,
@@ -32,12 +33,14 @@ export function DailyQueue() {
   >(null);
 
   useEffect(() => {
-    void Promise.all([fetchTopics(), fetchProblems("", false)]).then(
-      ([topicList, problemList]) => {
+    void Promise.all([fetchTopics(), fetchProblems("", false)])
+      .then(([topicList, problemList]) => {
         setTopics(topicList);
         setProblems(problemList.items);
-      },
-    );
+      })
+      .catch(() =>
+        setError("Could not load session topics or problems. Please refresh."),
+      );
   }, []);
 
   async function generate(event: FormEvent<HTMLFormElement>) {
@@ -47,6 +50,7 @@ export function DailyQueue() {
     try {
       setQueue(
         await generateQueue({
+          source: String(form.get("source")) as QueueSource,
           available_minutes: Number(form.get("available_minutes")),
           topic_focus_ids: form.get("topic_id")
             ? [String(form.get("topic_id"))]
@@ -126,6 +130,17 @@ export function DailyQueue() {
         onSubmit={(event) => void generate(event)}
       >
         <h2 className="text-xl font-semibold">Plan a session</h2>
+        <label className="field-label">
+          Session source
+          <select
+            name="source"
+            defaultValue="ENTIRE_LIBRARY"
+            className="field-control"
+          >
+            <option value="ENTIRE_LIBRARY">Entire library</option>
+            <option value="INTERVIEW_FOCUS">Interview focus</option>
+          </select>
+        </label>
         <label className="field-label">
           Available minutes
           <input
@@ -210,6 +225,12 @@ export function DailyQueue() {
               <div>
                 <h2 className="text-2xl font-semibold">Today’s queue</h2>
                 <p className="mt-1 text-slate-500">
+                  <span className="block">
+                    Session source:{" "}
+                    {queue.source === "INTERVIEW_FOCUS"
+                      ? "Interview focus"
+                      : "Entire library"}
+                  </span>
                   {queue.items.length}{" "}
                   {queue.items.length === 1 ? "problem" : "problems"} ·{" "}
                   {queue.total_estimated_minutes} of {queue.available_minutes}{" "}
@@ -220,6 +241,7 @@ export function DailyQueue() {
                 className="flex gap-2"
                 onSubmit={(event) => {
                   event.preventDefault();
+                  if (working) return;
                   const problemId = String(
                     new FormData(event.currentTarget).get("problem_id"),
                   );
@@ -230,6 +252,7 @@ export function DailyQueue() {
                 <select
                   name="problem_id"
                   aria-label="Problem to add"
+                  disabled={working}
                   className="field-control mt-0"
                   defaultValue=""
                 >
@@ -240,9 +263,27 @@ export function DailyQueue() {
                     </option>
                   ))}
                 </select>
-                <button className="btn-secondary">Add</button>
+                <button disabled={working} className="btn-secondary">
+                  Add
+                </button>
               </form>
             </div>
+            {queue.items.length === 0 && (
+              <p className="surface-card p-6">
+                {queue.generation_empty_reason
+                  ? {
+                      EMPTY_FOCUS:
+                        "Add problems to Interview focus to plan a revision session.",
+                      NO_DUE_FOCUS:
+                        "You're caught up. No focus problems are due for revision.",
+                      FILTERED_OUT:
+                        "No due focus problems match these filters. Adjust topic or difficulty filters.",
+                      INSUFFICIENT_TIME:
+                        "No matching problem fits the available time. Increase available minutes.",
+                    }[queue.generation_empty_reason]
+                  : "This session has no problems. Add a problem or generate a new session."}
+              </p>
+            )}
             <ol className="space-y-4">
               {queue.items.map((item) => (
                 <li

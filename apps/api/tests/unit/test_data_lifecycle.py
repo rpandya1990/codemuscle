@@ -134,3 +134,27 @@ def test_focus_snapshot_legacy_default_and_round_trip(session: Session, workspac
     session.commit()
     session.expire_all()
     assert problems.get(created.id).interview_focus is False
+
+
+def test_queue_source_snapshot_compatibility(session: Session, workspace: Path) -> None:
+    from codemuscle.application.queues.schemas import QueueGenerationRequest
+    from codemuscle.application.queues.service import QueueService
+
+    queues = QueueService(session)
+    queue = queues.generate(QueueGenerationRequest(available_minutes=60, source="INTERVIEW_FOCUS"))
+    lifecycle = service(session, workspace)
+    snapshot = lifecycle._snapshot()
+    lifecycle._restore_snapshot(snapshot)
+    session.commit()
+    session.expire_all()
+    restored = queues.get(queue.id)
+    assert restored.source == "INTERVIEW_FOCUS"
+    assert restored.generation_empty_reason == "EMPTY_FOCUS"
+    for row in snapshot["queue_sessions"]:
+        row.pop("source")
+        row.pop("generation_empty_reason")
+    lifecycle._restore_snapshot(snapshot)
+    session.commit()
+    session.expire_all()
+    assert queues.get(queue.id).source == "ENTIRE_LIBRARY"
+    assert queues.get(queue.id).generation_empty_reason is None
